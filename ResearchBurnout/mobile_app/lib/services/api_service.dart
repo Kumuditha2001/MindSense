@@ -99,6 +99,24 @@ class ApiService {
     }
   }
 
+  /// 90-day mental-health forecast (Early Detection LSTM).
+  /// Needs at least 30 daily check-ins logged on the server.
+  static Future<Map<String, dynamic>> getForecast() async {
+    final token = await AuthStorage.getToken();
+    if (token == null) throw Exception('Not logged in');
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/forecast'),
+      headers: {'Authorization': 'Bearer $token'},
+    );
+
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body);
+    } else {
+      throw Exception(_extractError(response));
+    }
+  }
+
   static Future<Map<String, dynamic>> analyzeJournalText(String text) async {
     final response = await http.post(
       Uri.parse('$baseUrl/api/predict/text'),

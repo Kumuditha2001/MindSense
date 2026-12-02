@@ -1,5 +1,5 @@
 """
-FastAPI backend for MindSense — ResearchBurnout
+FastAPI backend for MindSense — Burnout detection + 90-day Early Detection forecast
 
 Handles:
   - Signup / Login (simple token-based auth stored in Firestore with SQLite offline fallback)
@@ -46,7 +46,14 @@ BEHAVIOR_MODEL_PATH = resolve_path("models/behavior_model/behavior_model_synthet
 BURNOUT_PIPELINE_PATH = resolve_path("models/burnout_pipeline/pipeline_with_preproc.pkl", "saved_models_binary_high_v2_all/pipeline_with_preproc.pkl")
 BURNOUT_THRESHOLD_PATH = resolve_path("models/burnout_pipeline/decision_threshold.pkl", "saved_models_binary_high_v2_all/decision_threshold.pkl")
 
-app = FastAPI(title="MindSense ResearchBurnout API", version="1.0.0")
+# --- Early Detection (90-day LSTM forecast) — must match notebook 03 exactly ---
+FORECAST_MODEL_PATH = resolve_path("models/forecast/model_lstm_global.keras", "models/model_lstm_global.keras")
+FORECAST_SCALER_PATH = resolve_path("models/forecast/scaler.save", "models/scaler.save")
+LOOK_BACK = 30
+HORIZON = 90
+MH_ORDER = ["Normal", "Mild Stress", "Moderate Stress", "Severe Stress", "Anxiety", "Depression"]
+
+app = FastAPI(title="MindSense API (Burnout + Early Detection)", version="2.0.0")
 
 # Global model references
 text_tokenizer = None
@@ -55,6 +62,8 @@ behavior_model = None
 behavior_meta = {}
 burnout_pipeline = None
 burnout_threshold = 0.5
+forecast_model = None
+forecast_scaler = None
 
 
 # ---------------------------------------------------------------------------
@@ -63,6 +72,7 @@ burnout_threshold = 0.5
 @app.on_event("startup")
 def startup():
     global text_tokenizer, text_model, behavior_model, behavior_meta, burnout_pipeline, burnout_threshold
+    global forecast_model, forecast_scaler
 
     print("\n[MindSense Burnout] Initializing models and storage...")
 
@@ -103,6 +113,19 @@ def startup():
             print(f"⚠️ NLP Text model directory not found: {TEXT_MODEL_DIR}")
     except Exception as e:
         print(f"ℹ️ NLP Text Classifier could not be loaded ({e}). Text endpoints will use fallback sentiment scoring if needed.")
+
+    # 4. Early Detection LSTM forecaster (TensorFlow) — optional, burnout features still work without it
+    try:
+        import joblib
+        if FORECAST_MODEL_PATH and FORECAST_SCALER_PATH:
+            from tensorflow.keras.models import load_model
+            forecast_model = load_model(FORECAST_MODEL_PATH)
+            forecast_scaler = joblib.load(FORECAST_SCALER_PATH)
+            print(f"✔️ Forecast LSTM loaded successfully from: {FORECAST_MODEL_PATH}")
+        else:
+            print("⚠️ Forecast model files not found (expected models/forecast/model_lstm_global.keras + scaler.save)")
+    except Exception as e:
+        print(f"ℹ️ Forecast LSTM could not be loaded ({e}). /api/forecast will be unavailable.")
 
 
 # ---------------------------------------------------------------------------
@@ -295,6 +318,12 @@ def login(req: LoginRequest):
         )
 
 
+def stress_to_mh_score(stress_level: float) -> int:
+    """Maps the 1-10 stress slider onto the forecaster's 0-5 scale
+    (0=Normal, 1=Mild, 2=Moderate, 3=Severe, 4=Anxiety, 5=Depression)."""
+    return int(max(0, min(5, round((float(stress_level) - 1.0) / 9.0 * 5.0))))
+
+
 # ---------------------------------------------------------------------------
 # Daily Burnout Check-in Metrics Storage
 # ---------------------------------------------------------------------------
@@ -315,7 +344,10 @@ def save_burnout_metric(req: BurnoutMetricRequest, authorization: Optional[str] 
         "exercise_hours": req.exercise_hours,
         "sleep_quality": req.sleep_quality,
         "academic_stressors": req.academic_stressors or 0,
-        "mental_health_score": req.mental_health_score or req.stress_level,
+        "mental_health_score": (
+            req.mental_health_score if req.mental_health_score is not None
+            else stress_to_mh_score(req.stress_level)
+        ),
         "journal_text": req.journal_text or "",
     }
 
@@ -617,16 +649,88 @@ def predict_burnout(req: BurnoutRequest):
 
 
 # ---------------------------------------------------------------------------
+# Early Detection: 90-day mental-health forecast (LSTM)
+# ---------------------------------------------------------------------------
+class ForecastResponse(BaseModel):
+    forecast_scores: List[float]
+    day_30_category: str
+    day_60_category: str
+    day_90_category: str
+    days_logged: int
+
+
+def score_to_category(score: float) -> str:
+    idx = max(0, min(int(round(score)), len(MH_ORDER) - 1))
+    return MH_ORDER[idx]
+
+
+def recursive_forecast(recent_scores: List[float], horizon: int = HORIZON, look_back: int = LOOK_BACK) -> np.ndarray:
+    scaled = forecast_scaler.transform(np.array(recent_scores, dtype=float).reshape(-1, 1)).flatten()
+    window = list(scaled[-look_back:])
+    preds_scaled = []
+    for _ in range(horizon):
+        x_input = np.array(window[-look_back:]).reshape((1, look_back, 1))
+        next_val = forecast_model.predict(x_input, verbose=0)[0, 0]
+        preds_scaled.append(next_val)
+        window.append(next_val)
+    preds_scaled = np.array(preds_scaled).reshape(-1, 1)
+    return forecast_scaler.inverse_transform(preds_scaled).flatten()
+
+
+@app.get("/api/forecast", response_model=ForecastResponse)
+def forecast(authorization: Optional[str] = Header(None)):
+    """3-month forecast from the logged-in student's last 30 daily check-ins."""
+    patient_id = get_current_patient_id(authorization)
+
+    if forecast_model is None or forecast_scaler is None:
+        raise HTTPException(status_code=503, detail="Forecast model is not loaded on the server (see server console).")
+
+    try:
+        rows = db.query_collection("health_metrics", parent=f"patients/{patient_id}", order_by="date")
+    except Exception:
+        from . import database
+        database.init_db()
+        conn = database.get_connection()
+        p_id = int(patient_id) if patient_id.isdigit() else 1
+        rows = [dict(r) for r in conn.execute(
+            "SELECT * FROM burnout_metrics WHERE patient_id = ? ORDER BY date ASC", (p_id,)).fetchall()]
+        conn.close()
+
+    if len(rows) < LOOK_BACK:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Need at least {LOOK_BACK} daily check-ins before a forecast can be made. You have {len(rows)}.",
+        )
+
+    scores = []
+    for r in rows[-LOOK_BACK:]:
+        v = r.get("mental_health_score")
+        if v is None:
+            v = stress_to_mh_score(r.get("stress_level", 5))
+        scores.append(float(v))
+
+    result = recursive_forecast(scores)
+    return ForecastResponse(
+        forecast_scores=[float(x) for x in result],
+        day_30_category=score_to_category(result[29]),
+        day_60_category=score_to_category(result[59]),
+        day_90_category=score_to_category(result[89]),
+        days_logged=len(rows),
+    )
+
+
+# ---------------------------------------------------------------------------
 # Status and Diagnostics
 # ---------------------------------------------------------------------------
 @app.get("/health")
 def health():
     return {
         "status": "ok",
-        "service": "MindSense ResearchBurnout API",
+        "service": "MindSense API (Burnout + Early Detection)",
         "text_model_loaded": text_model is not None,
         "behavior_model_loaded": behavior_model is not None,
         "burnout_pipeline_loaded": burnout_pipeline is not None,
+        "forecast_model_loaded": forecast_model is not None,
         "burnout_threshold": burnout_threshold,
     }
 
@@ -647,5 +751,5 @@ def root():
     return {
         "message": "MindSense ResearchBurnout API Running",
         "documentation": "/docs",
-        "endpoints": ["/api/patients/signup", "/api/patients/login", "/api/health-metrics", "/api/predict", "/api/predict/text", "/api/predict/behavior", "/api/predict/burnout"]
+        "endpoints": ["/api/patients/signup", "/api/patients/login", "/api/health-metrics", "/api/predict", "/api/forecast", "/api/predict/text", "/api/predict/behavior", "/api/predict/burnout"]
     }
