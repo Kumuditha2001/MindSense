@@ -1,19 +1,22 @@
-# Core API & Storage
+# Core API & storage
 fastapi
 uvicorn[standard]
 pydantic
 email-validator
 requests
 
-# Data Processing & ML
+# Data processing & classic ML
 numpy
 pandas
 scikit-learn
 joblib
-
-# Burnout Classification Models
+imbalanced-learn
 lightgbm
+
+# Burnout NLP (journal text classifier)
 torch
 transformers
 sentence-transformers
 
+# Early Detection 90-day LSTM forecaster
+tensorflow
