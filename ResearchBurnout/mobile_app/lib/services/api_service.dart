@@ -5,11 +5,11 @@ import 'auth_storage.dart';
 /// All API calls for MindSense — ResearchBurnout.
 ///
 /// Change [baseUrl] to match how you're running the backend:
-///   - Android emulator on same machine: http://10.0.2.2:8000
+///   - Android emulator on same machine: http://127.0.0.1:8000
 ///   - Physical phone on same Wi-Fi:    http://<your-laptop-ip>:8000
 ///   - Web / Windows desktop / iOS:     http://127.0.0.1:8000
 class ApiService {
-  static const String baseUrl = 'http://10.0.2.2:8000'; // Change if testing on desktop/phone
+  static const String baseUrl = 'http://127.0.0.1:8000'; // Change if testing on desktop/phone
 
   static Future<Map<String, dynamic>> signup({
     required String name,
