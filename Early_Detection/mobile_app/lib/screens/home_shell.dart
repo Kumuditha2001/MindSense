@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'home_screen.dart';
 import 'data_insert_screen.dart';
+import '../burnout/screens/home_shell.dart' as burnout;
 
-/// The main app shell after login — bottom navigation bar matching your
-/// original design. Home and the Check-in (data insert) page are fully
-/// built; the rest are placeholders to be filled in next.
+/// Main app shell after login.
+/// The first five tabs are the Early Detection app.
+/// The last tab, "Burnout", holds the whole Burnout app
+/// (it has its own Home, Journal, Behavior, Forecast and Check-in bar).
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -21,6 +23,7 @@ class _HomeShellState extends State<HomeShell> {
     _ComingSoonScreen(title: 'Academic'),
     _ComingSoonScreen(title: 'Behavior'),
     DataInsertScreen(),
+    burnout.HomeShell(),
   ];
 
   @override
@@ -45,6 +48,7 @@ class _HomeShellState extends State<HomeShell> {
           BottomNavigationBarItem(icon: Icon(Icons.menu_book), label: 'Academic'),
           BottomNavigationBarItem(icon: Icon(Icons.directions_run), label: 'Behavior'),
           BottomNavigationBarItem(icon: Icon(Icons.bar_chart), label: 'Check-in'),
+          BottomNavigationBarItem(icon: Icon(Icons.local_fire_department), label: 'Burnout'),
         ],
       ),
     );
@@ -60,7 +64,7 @@ class _ComingSoonScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: Center(
-        child: Text('$title screen — coming soon', style: const TextStyle(color: Colors.grey)),
+        child: Text('$title screen - coming soon', style: const TextStyle(color: Colors.grey)),
       ),
     );
   }

@@ -5,12 +5,12 @@ import 'auth_storage.dart';
 /// All calls to your FastAPI backend go through this one class.
 ///
 /// IMPORTANT: change [baseUrl] to match how you're running the backend.
-///   - Android emulator talking to a server on your same laptop -> http://10.0.2.2:8000
+///   - Android emulator talking to a server on your same laptop -> http://127.0.0.1:8000
 ///   - Real phone on the same WiFi as your laptop               -> http://<your-laptop-LAN-IP>:8000
 ///     (find it with `ipconfig` on Windows, look for "IPv4 Address")
 ///   - iOS simulator on the same laptop                          -> http://127.0.0.1:8000
 class ApiService {
-  static const String baseUrl = 'http://10.0.2.2:8000';// <-- CHANGE THIS, see note above
+  static const String baseUrl = 'http://127.0.0.1:8000';// <-- CHANGE THIS, see note above
 
   static Future<Map<String, dynamic>> signup({
     required String name,
@@ -82,7 +82,7 @@ class ApiService {
     if (token == null) throw Exception('Not logged in');
 
     final response = await http.get(
-      Uri.parse('$baseUrl/api/predict'),
+      Uri.parse('$baseUrl/api/forecast'),
       headers: {'Authorization': 'Bearer $token'},
     );
 

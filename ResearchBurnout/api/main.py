@@ -753,3 +753,9 @@ def root():
         "documentation": "/docs",
         "endpoints": ["/api/patients/signup", "/api/patients/login", "/api/health-metrics", "/api/predict", "/api/forecast", "/api/predict/text", "/api/predict/behavior", "/api/predict/burnout"]
     }
+
+
+# --- Allow Chrome web app (CORS) ---
+from fastapi.middleware.cors import CORSMiddleware
+app.add_middleware(CORSMiddleware, allow_origins=['*'], allow_credentials=False, allow_methods=['*'], allow_headers=['*'])
+

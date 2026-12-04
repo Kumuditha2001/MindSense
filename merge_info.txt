@@ -1,0 +1,1185 @@
+﻿MERGE INFO
+--- RESEARCHBURNOUT LIB FILE LIST ---
+D:\project\MindSense\ResearchBurnout\mobile_app\lib\main.dart
+D:\project\MindSense\ResearchBurnout\mobile_app\lib\screens\behavior_screen.dart
+D:\project\MindSense\ResearchBurnout\mobile_app\lib\screens\data_insert_screen.dart
+D:\project\MindSense\ResearchBurnout\mobile_app\lib\screens\forecast_screen.dart
+D:\project\MindSense\ResearchBurnout\mobile_app\lib\screens\home_screen.dart
+D:\project\MindSense\ResearchBurnout\mobile_app\lib\screens\home_shell.dart
+D:\project\MindSense\ResearchBurnout\mobile_app\lib\screens\journal_screen.dart
+D:\project\MindSense\ResearchBurnout\mobile_app\lib\screens\login_screen.dart
+D:\project\MindSense\ResearchBurnout\mobile_app\lib\screens\signup_screen.dart
+D:\project\MindSense\ResearchBurnout\mobile_app\lib\services\api_service.dart
+D:\project\MindSense\ResearchBurnout\mobile_app\lib\services\auth_storage.dart
+===== D:\project\MindSense\Early_Detection\mobile_app\lib\main.dart =====
+import 'package:flutter/material.dart';
+import 'services/auth_storage.dart';
+import 'screens/login_screen.dart';
+import 'screens/home_shell.dart';
+
+void main() {
+  runApp(const MindSenseApp());
+}
+
+class MindSenseApp extends StatelessWidget {
+  const MindSenseApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'MindSense',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        primarySwatch: Colors.deepPurple,
+        useMaterial3: true,
+      ),
+      home: const _StartupGate(),
+    );
+  }
+}
+
+/// Checks whether a login session is already saved on the device.
+/// If yes -> go straight to the app. If no -> show the Login screen.
+class _StartupGate extends StatefulWidget {
+  const _StartupGate();
+
+  @override
+  State<_StartupGate> createState() => _StartupGateState();
+}
+
+class _StartupGateState extends State<_StartupGate> {
+  bool _checking = true;
+  bool _loggedIn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  Future<void> _check() async {
+    final loggedIn = await AuthStorage.isLoggedIn();
+    setState(() {
+      _loggedIn = loggedIn;
+      _checking = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_checking) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+    return _loggedIn ? const HomeShell() : const LoginScreen();
+  }
+}
+
+===== D:\project\MindSense\Early_Detection\mobile_app\lib\screens\data_insert_screen.dart =====
+import 'package:flutter/material.dart';
+import '../services/api_service.dart';
+
+/// This is the "data insert page" â€” a daily check-in.
+/// Heart Rate / Sleep Hours / Study Hours / Academic Stressors are stored for
+/// the app's own display, and the "How are you feeling today?" selector is
+/// what actually feeds the 90-day forecast model (see backend note in main.py).
+class DataInsertScreen extends StatefulWidget {
+  const DataInsertScreen({super.key});
+
+  @override
+  State<DataInsertScreen> createState() => _DataInsertScreenState();
+}
+
+class _DataInsertScreenState extends State<DataInsertScreen> {
+  final _heartRateController = TextEditingController();
+  final _sleepHoursController = TextEditingController();
+  final _studyHoursController = TextEditingController();
+  final _academicStressorsController = TextEditingController(text: '0');
+
+  final List<String> _feelingOptions = [
+    'Normal',
+    'Mild Stress',
+    'Moderate Stress',
+    'Severe Stress',
+    'Anxiety',
+    'Depression',
+  ];
+  int _selectedFeeling = 0;
+
+  bool _isSaving = false;
+  String? _message;
+  bool _messageIsError = false;
+
+  Future<void> _save() async {
+    final heartRate = double.tryParse(_heartRateController.text);
+    final sleepHours = double.tryParse(_sleepHoursController.text);
+    final studyHours = double.tryParse(_studyHoursController.text);
+    final academicStressors = int.tryParse(_academicStressorsController.text);
+
+    if (heartRate == null || sleepHours == null || studyHours == null || academicStressors == null) {
+      setState(() {
+        _message = 'Please fill in all fields with valid numbers';
+        _messageIsError = true;
+      });
+      return;
+    }
+
+    setState(() {
+      _isSaving = true;
+      _message = null;
+    });
+
+    try {
+      await ApiService.saveHealthMetric(
+        heartRate: heartRate,
+        sleepHours: sleepHours,
+        studyHours: studyHours,
+        academicStressors: academicStressors,
+        mentalHealthScore: _selectedFeeling,
+      );
+      setState(() {
+        _message = 'Saved! Today\'s check-in has been recorded.';
+        _messageIsError = false;
+      });
+    } catch (e) {
+      setState(() {
+        _message = 'Failed to save: ${e.toString().replaceFirst('Exception: ', '')}';
+        _messageIsError = true;
+      });
+    } finally {
+      setState(() {
+        _isSaving = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Daily Check-in'),
+        backgroundColor: Colors.deepPurple,
+        foregroundColor: Colors.white,
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Current Health Metrics', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _heartRateController,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Heart Rate (BPM)',
+                prefixIcon: Icon(Icons.favorite, color: Colors.red),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _sleepHoursController,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Sleep Hours',
+                prefixIcon: Icon(Icons.bedtime, color: Colors.blue),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _studyHoursController,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Study Hours today',
+                prefixIcon: Icon(Icons.menu_book),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _academicStressorsController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Upcoming deadlines / exams this week',
+                prefixIcon: Icon(Icons.warning_amber),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 24),
+            const Text('How are you feeling today?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            ...List.generate(_feelingOptions.length, (index) {
+              return RadioListTile<int>(
+                title: Text(_feelingOptions[index]),
+                value: index,
+                groupValue: _selectedFeeling,
+                onChanged: (value) {
+                  setState(() {
+                    _selectedFeeling = value ?? 0;
+                  });
+                },
+              );
+            }),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.deepPurple,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                ),
+                onPressed: _isSaving ? null : _save,
+                child: _isSaving
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                    : const Text('Save Health Metrics'),
+              ),
+            ),
+            if (_message != null) ...[
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: _messageIsError ? Colors.red : Colors.green,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(_message!, style: const TextStyle(color: Colors.white)),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+===== D:\project\MindSense\Early_Detection\mobile_app\lib\screens\home_screen.dart =====
+import 'package:flutter/material.dart';
+import '../services/api_service.dart';
+import '../services/auth_storage.dart';
+import 'login_screen.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  String _name = '';
+  String _memberSince = '';
+
+  bool _isLoading = true;
+  String? _errorMessage;
+  Map<String, dynamic>? _prediction;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadEverything();
+  }
+
+  Future<void> _loadEverything() async {
+    final name = await AuthStorage.getName();
+    final memberSince = await AuthStorage.getMemberSince();
+
+    setState(() {
+      _name = name ?? '';
+      _memberSince = memberSince ?? '';
+    });
+
+    await _loadPrediction();
+  }
+
+  Future<void> _loadPrediction() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final result = await ApiService.getPrediction();
+      setState(() {
+        _prediction = result;
+      });
+    } catch (e) {
+      setState(() {
+        _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      });
+    } finally {
+      setState(() {
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _logout() async {
+    await AuthStorage.clearSession();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
+    );
+  }
+
+  String _greeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good Morning';
+    if (hour < 18) return 'Good Afternoon';
+    return 'Good Night';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: _loadPrediction,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton.icon(
+                      onPressed: _logout,
+                      icon: const Icon(Icons.logout, color: Colors.white),
+                      label: const Text('Logout', style: TextStyle(color: Colors.white)),
+                      style: TextButton.styleFrom(backgroundColor: Colors.redAccent),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.deepPurple,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_greeting(), style: const TextStyle(color: Colors.white, fontSize: 18)),
+                      Text(_name,
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _InfoCard(title: 'Member Since', value: _memberSince),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _InfoCard(title: 'Sessions Pending', value: '0'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                const Text('Your Mental Health Insights',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                const Text('Predicted 3 months ahead, based on your recent check-ins',
+                    style: TextStyle(color: Colors.grey)),
+                const SizedBox(height: 16),
+                _buildInsightsBody(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInsightsBody() {
+    if (_isLoading) {
+      return const Center(child: Padding(
+        padding: EdgeInsets.all(32),
+        child: CircularProgressIndicator(),
+      ));
+    }
+
+    if (_errorMessage != null) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.orange.shade50,
+          border: Border.all(color: Colors.orange),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('No prediction yet', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Text(_errorMessage!),
+            const SizedBox(height: 8),
+            const Text(
+              'Log your daily check-in on the Quizzes/Status page â€” once you have 30 days of entries, your 3-month forecast will appear here.',
+              style: TextStyle(color: Colors.grey),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final today = DateTime.now();
+    final day30 = today.add(const Duration(days: 30));
+    final day60 = today.add(const Duration(days: 60));
+    final day90 = today.add(const Duration(days: 90));
+
+    return SizedBox(
+      height: 180,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          _PredictionCard(
+            label: 'In 30 days (${_formatDate(day30)})',
+            category: _prediction?['day_30_category'] ?? '-',
+            color: Colors.orange.shade100,
+          ),
+          _PredictionCard(
+            label: 'In 60 days (${_formatDate(day60)})',
+            category: _prediction?['day_60_category'] ?? '-',
+            color: Colors.blue.shade100,
+          ),
+          _PredictionCard(
+            label: 'In 90 days (${_formatDate(day90)})',
+            category: _prediction?['day_90_category'] ?? '-',
+            color: Colors.purple.shade100,
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatDate(DateTime d) => '${d.day}/${d.month}/${d.year}';
+}
+
+class _InfoCard extends StatelessWidget {
+  final String title;
+  final String value;
+
+  const _InfoCard({required this.title, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        border: Border.all(color: Colors.grey.shade300),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 24),
+          Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
+  }
+}
+
+class _PredictionCard extends StatelessWidget {
+  final String label;
+  final String category;
+  final Color color;
+
+  const _PredictionCard({required this.label, required this.category, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 220,
+      margin: const EdgeInsets.only(right: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+          const Spacer(),
+          const Text('Predicted Mental State', style: TextStyle(color: Colors.black54)),
+          Text(category,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.deepPurple)),
+        ],
+      ),
+    );
+  }
+}
+
+===== D:\project\MindSense\Early_Detection\mobile_app\lib\screens\home_shell.dart =====
+import 'package:flutter/material.dart';
+import 'home_screen.dart';
+import 'data_insert_screen.dart';
+
+/// The main app shell after login â€” bottom navigation bar matching your
+/// original design. Home and the Check-in (data insert) page are fully
+/// built; the rest are placeholders to be filled in next.
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key});
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  int _selectedIndex = 0;
+
+  final List<Widget> _screens = const [
+    HomeScreen(),
+    _ComingSoonScreen(title: 'Schedule'),
+    _ComingSoonScreen(title: 'Academic'),
+    _ComingSoonScreen(title: 'Behavior'),
+    DataInsertScreen(),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: IndexedStack(
+        index: _selectedIndex,
+        children: _screens,
+      ),
+      bottomNavigationBar: BottomNavigationBar(
+        type: BottomNavigationBarType.fixed,
+        currentIndex: _selectedIndex,
+        selectedItemColor: Colors.deepPurple,
+        onTap: (index) {
+          setState(() {
+            _selectedIndex = index;
+          });
+        },
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
+          BottomNavigationBarItem(icon: Icon(Icons.calendar_today), label: 'Schedule'),
+          BottomNavigationBarItem(icon: Icon(Icons.menu_book), label: 'Academic'),
+          BottomNavigationBarItem(icon: Icon(Icons.directions_run), label: 'Behavior'),
+          BottomNavigationBarItem(icon: Icon(Icons.bar_chart), label: 'Check-in'),
+        ],
+      ),
+    );
+  }
+}
+
+class _ComingSoonScreen extends StatelessWidget {
+  final String title;
+  const _ComingSoonScreen({required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: Center(
+        child: Text('$title screen â€” coming soon', style: const TextStyle(color: Colors.grey)),
+      ),
+    );
+  }
+}
+
+===== D:\project\MindSense\Early_Detection\mobile_app\lib\screens\login_screen.dart =====
+import 'package:flutter/material.dart';
+import '../services/api_service.dart';
+import '../services/auth_storage.dart';
+import 'home_shell.dart';
+import 'signup_screen.dart';
+
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+
+  bool _isLoading = false;
+  String? _errorMessage;
+
+  Future<void> _handleLogin() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final result = await ApiService.login(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
+
+      await AuthStorage.saveSession(
+        token: result['token'],
+        patientId: result['patient_id'],
+        name: result['name'],
+        memberSince: result['member_since'],
+      );
+
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const HomeShell()),
+      );
+    } catch (e) {
+      setState(() {
+        _errorMessage = 'Login error: $e';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 40),
+              const Center(
+                child: Text(
+                  'Login',
+                  style: TextStyle(fontSize: 34, fontWeight: FontWeight.bold),
+                ),
+              ),
+              const SizedBox(height: 40),
+              const Text(
+                'Welcome back!',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Please enter your email and password',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey),
+              ),
+              const SizedBox(height: 32),
+              TextField(
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  hintText: 'email@gmail.com',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _passwordController,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  hintText: 'Password',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.black,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                ),
+                onPressed: _isLoading ? null : _handleLogin,
+                child: _isLoading
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : const Text('Sign in', style: TextStyle(fontSize: 16)),
+              ),
+              const SizedBox(height: 24),
+              Row(
+                children: const [
+                  Expanded(child: Divider()),
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12),
+                    child: Text('Or'),
+                  ),
+                  Expanded(child: Divider()),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Center(
+                child: GestureDetector(
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const SignupScreen()),
+                    );
+                  },
+                  child: const Text(
+                    "If you haven't already, sign up",
+                    style: TextStyle(decoration: TextDecoration.underline),
+                  ),
+                ),
+              ),
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 24),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.red,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    _errorMessage!,
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+===== D:\project\MindSense\Early_Detection\mobile_app\lib\screens\signup_screen.dart =====
+import 'package:flutter/material.dart';
+import '../services/api_service.dart';
+import '../services/auth_storage.dart';
+import 'home_shell.dart';
+
+class SignupScreen extends StatefulWidget {
+  const SignupScreen({super.key});
+
+  @override
+  State<SignupScreen> createState() => _SignupScreenState();
+}
+
+class _SignupScreenState extends State<SignupScreen> {
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+
+  bool _isLoading = false;
+  String? _errorMessage;
+
+  Future<void> _handleSignup() async {
+    if (_passwordController.text.length < 6) {
+      setState(() {
+        _errorMessage = 'Password must be at least 6 characters';
+      });
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final result = await ApiService.signup(
+        name: _nameController.text.trim(),
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
+
+      await AuthStorage.saveSession(
+        token: result['token'],
+        patientId: result['patient_id'],
+        name: result['name'],
+        memberSince: result['member_since'],
+      );
+
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const HomeShell()),
+      );
+    } catch (e) {
+      setState(() {
+        _errorMessage = 'Signup error: $e';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Sign Up')),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Create your account',
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 24),
+              TextField(
+                controller: _nameController,
+                decoration: const InputDecoration(
+                  labelText: 'Full name',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'Email',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _passwordController,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Password (min 6 characters)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.deepPurple,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                ),
+                onPressed: _isLoading ? null : _handleSignup,
+                child: _isLoading
+                    ? const SizedBox(
+                        height: 20,
+                        width: 20,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : const Text('Sign up'),
+              ),
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 24),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.red,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    _errorMessage!,
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+===== D:\project\MindSense\Early_Detection\mobile_app\lib\services\api_service.dart =====
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'auth_storage.dart';
+
+/// All calls to your FastAPI backend go through this one class.
+///
+/// IMPORTANT: change [baseUrl] to match how you're running the backend.
+///   - Android emulator talking to a server on your same laptop -> http://127.0.0.1:8000
+///   - Real phone on the same WiFi as your laptop               -> http://<your-laptop-LAN-IP>:8000
+///     (find it with `ipconfig` on Windows, look for "IPv4 Address")
+///   - iOS simulator on the same laptop                          -> http://127.0.0.1:8000
+class ApiService {
+  static const String baseUrl = 'http://127.0.0.1:8000';// <-- CHANGE THIS, see note above
+
+  static Future<Map<String, dynamic>> signup({
+    required String name,
+    required String email,
+    required String password,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/patients/signup'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'name': name, 'email': email, 'password': password}),
+    );
+
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body);
+    } else {
+      throw Exception(_extractError(response));
+    }
+  }
+
+  static Future<Map<String, dynamic>> login({
+    required String email,
+    required String password,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/patients/login'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'email': email, 'password': password}),
+    );
+
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body);
+    } else {
+      throw Exception(_extractError(response));
+    }
+  }
+
+  static Future<void> saveHealthMetric({
+    required double heartRate,
+    required double sleepHours,
+    required double studyHours,
+    required int academicStressors,
+    required int mentalHealthScore,
+  }) async {
+    final token = await AuthStorage.getToken();
+    if (token == null) throw Exception('Not logged in');
+
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/health-metrics'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({
+        'heart_rate': heartRate,
+        'sleep_hours': sleepHours,
+        'study_hours': studyHours,
+        'academic_stressors': academicStressors,
+        'mental_health_score': mentalHealthScore,
+      }),
+    );
+
+    if (response.statusCode != 200) {
+      throw Exception(_extractError(response));
+    }
+  }
+
+  static Future<Map<String, dynamic>> getPrediction() async {
+    final token = await AuthStorage.getToken();
+    if (token == null) throw Exception('Not logged in');
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/predict'),
+      headers: {'Authorization': 'Bearer $token'},
+    );
+
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body);
+    } else {
+      throw Exception(_extractError(response));
+    }
+  }
+
+  static String _extractError(http.Response response) {
+    try {
+      final body = jsonDecode(response.body);
+      if (body is Map && body.containsKey('detail')) {
+        return body['detail'].toString();
+      }
+    } catch (_) {}
+    return 'Request failed (${response.statusCode})';
+  }
+}
+
+===== D:\project\MindSense\Early_Detection\mobile_app\lib\services\auth_storage.dart =====
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Stores the logged-in patient's token and basic info on the device,
+/// so they don't have to log in again every time they open the app.
+class AuthStorage {
+  static const _tokenKey = 'auth_token';
+  static const _patientIdKey = 'patient_id';
+  static const _nameKey = 'patient_name';
+  static const _memberSinceKey = 'member_since';
+
+  static Future<void> saveSession({
+    required String token,
+    required String patientId,
+    required String name,
+    required String memberSince,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_tokenKey, token);
+    await prefs.setString(_patientIdKey, patientId);
+    await prefs.setString(_nameKey, name);
+    await prefs.setString(_memberSinceKey, memberSince);
+  }
+
+  static Future<String?> getToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_tokenKey);
+  }
+
+  static Future<String?> getName() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_nameKey);
+  }
+
+  static Future<String?> getMemberSince() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_memberSinceKey);
+  }
+
+  static Future<bool> isLoggedIn() async {
+    final token = await getToken();
+    return token != null && token.isNotEmpty;
+  }
+
+  static Future<void> clearSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.clear();
+  }
+}
+
+===== D:\project\MindSense\Early_Detection\mobile_app\pubspec.yaml =====
+name: mindsense
+description: MindSense - Early identification of student mental health
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.0
+  shared_preferences: ^2.2.2
+  cupertino_icons: ^1.0.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
+
+===== D:\project\MindSense\ResearchBurnout\mobile_app\pubspec.yaml =====
+name: mindsense_burnout
+description: MindSense - Student Burnout Detection & Research
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.0
+  shared_preferences: ^2.2.2
+  cupertino_icons: ^1.0.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
+
+===== D:\project\MindSense\ResearchBurnout\mobile_app\lib\main.dart =====
+import 'package:flutter/material.dart';
+import 'services/auth_storage.dart';
+import 'screens/login_screen.dart';
+import 'screens/home_shell.dart';
+
+void main() {
+  runApp(const MindSenseApp());
+}
+
+class MindSenseApp extends StatelessWidget {
+  const MindSenseApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'MindSense',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        primarySwatch: Colors.deepPurple,
+        useMaterial3: true,
+      ),
+      home: const _StartupGate(),
+    );
+  }
+}
+
+/// Checks whether a login session is already saved on the device.
+/// If yes -> go straight to the app. If no -> show the Login screen.
+class _StartupGate extends StatefulWidget {
+  const _StartupGate();
+
+  @override
+  State<_StartupGate> createState() => _StartupGateState();
+}
+
+class _StartupGateState extends State<_StartupGate> {
+  bool _checking = true;
+  bool _loggedIn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  Future<void> _check() async {
+    final loggedIn = await AuthStorage.isLoggedIn();
+    setState(() {
+      _loggedIn = loggedIn;
+      _checking = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_checking) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+    return _loggedIn ? const HomeShell() : const LoginScreen();
+  }
+}
+
