@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../services/auth_storage.dart';
+import '../services/state_estimator.dart';
 import 'login_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -27,7 +28,9 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadEverything() async {
     final name = await AuthStorage.getName();
     final memberSince = await AuthStorage.getMemberSince();
+    latestEstimate.value = await EstimateStore.load();
 
+    if (!mounted) return;
     setState(() {
       _name = name ?? '';
       _memberSince = memberSince ?? '';
@@ -44,22 +47,27 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       final result = await ApiService.getPrediction();
+      if (!mounted) return;
       setState(() {
         _prediction = result;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = e.toString().replaceFirst('Exception: ', '');
       });
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
   Future<void> _logout() async {
     await AuthStorage.clearSession();
+    latestEstimate.value = null;
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -108,9 +116,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(_greeting(), style: const TextStyle(color: Colors.white, fontSize: 18)),
-                      Text(_name,
-                          style: const TextStyle(
-                              color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold)),
+                      Text(
+                        _name,
+                        style: const TextStyle(
+                            color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold),
+                      ),
                     ],
                   ),
                 ),
@@ -121,19 +131,24 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: _InfoCard(title: 'Member Since', value: _memberSince),
                     ),
                     const SizedBox(width: 12),
-                    Expanded(
+                    const Expanded(
                       child: _InfoCard(title: 'Sessions Pending', value: '0'),
                     ),
                   ],
                 ),
                 const SizedBox(height: 24),
-                const Text('Your Mental Health Insights',
+                const Text("Today's Early Detection",
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                const _EstimateCard(),
+                const SizedBox(height: 24),
+                const Text('Your Mental Health Forecast',
                     style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
                 const Text('Predicted 3 months ahead, based on your recent check-ins',
                     style: TextStyle(color: Colors.grey)),
                 const SizedBox(height: 16),
-                _buildInsightsBody(),
+                _buildForecastBody(),
               ],
             ),
           ),
@@ -142,12 +157,14 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildInsightsBody() {
+  Widget _buildForecastBody() {
     if (_isLoading) {
-      return const Center(child: Padding(
-        padding: EdgeInsets.all(32),
-        child: CircularProgressIndicator(),
-      ));
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: CircularProgressIndicator(),
+        ),
+      );
     }
 
     if (_errorMessage != null) {
@@ -161,12 +178,13 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('No prediction yet', style: TextStyle(fontWeight: FontWeight.bold)),
+            const Text('No forecast yet', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             Text(_errorMessage!),
             const SizedBox(height: 8),
             const Text(
-              'Log your daily check-in on the Quizzes/Status page — once you have 30 days of entries, your 3-month forecast will appear here.',
+              'Log your daily check-in on the Check-in tab. Once you have 30 days of entries, '
+              'your 3-month forecast will appear here.',
               style: TextStyle(color: Colors.grey),
             ),
           ],
@@ -205,6 +223,78 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   String _formatDate(DateTime d) => '${d.day}/${d.month}/${d.year}';
+}
+
+/// Today's automatic estimate (stress level + mental state).
+class _EstimateCard extends StatelessWidget {
+  const _EstimateCard();
+
+  Color _color(int stress) {
+    if (stress == 0) return Colors.green.shade100;
+    if (stress == 1) return Colors.orange.shade100;
+    return Colors.red.shade100;
+  }
+
+  String _percent(double p) => '${(p * 100).round()}% sure';
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<StateEstimate?>(
+      valueListenable: latestEstimate,
+      builder: (context, e, _) {
+        if (e == null) {
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.grey.shade200,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: const Text('No check-in yet. Add your daily check-in on the Check-in tab.'),
+          );
+        }
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: _color(e.stressIndex),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Stress level', style: TextStyle(color: Colors.black54)),
+              Text(
+                e.stressLabel,
+                style: const TextStyle(
+                    fontSize: 26, fontWeight: FontWeight.bold, color: Colors.deepPurple),
+              ),
+              Text(_percent(e.stressConfidence), style: const TextStyle(color: Colors.black54)),
+              const SizedBox(height: 12),
+              const Text('Mental state', style: TextStyle(color: Colors.black54)),
+              Text(
+                e.mentalLabel,
+                style: const TextStyle(
+                    fontSize: 26, fontWeight: FontWeight.bold, color: Colors.deepPurple),
+              ),
+              Text(
+                e.usedMood
+                    ? _percent(e.mentalConfidence)
+                    : 'Low confidence. Add your mood in the Check-in for a better estimate.',
+                style: const TextStyle(color: Colors.black54),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'From your check-in on ${e.date}. Estimated automatically by a model trained on '
+                'a sample dataset. This is not a medical diagnosis.',
+                style: const TextStyle(fontSize: 12, color: Colors.black45),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _InfoCard extends StatelessWidget {
@@ -256,8 +346,11 @@ class _PredictionCard extends StatelessWidget {
           Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
           const Spacer(),
           const Text('Predicted Mental State', style: TextStyle(color: Colors.black54)),
-          Text(category,
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.deepPurple)),
+          Text(
+            category,
+            style: const TextStyle(
+                fontSize: 20, fontWeight: FontWeight.bold, color: Colors.deepPurple),
+          ),
         ],
       ),
     );

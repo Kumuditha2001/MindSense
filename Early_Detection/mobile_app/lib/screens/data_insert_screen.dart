@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../services/state_estimator.dart';
 
-/// This is the "data insert page" — a daily check-in.
-/// Heart Rate / Sleep Hours / Study Hours / Academic Stressors are stored for
-/// the app's own display, and the "How are you feeling today?" selector is
-/// what actually feeds the 90-day forecast model (see backend note in main.py).
+/// Daily check-in. Stress and mental state are estimated automatically,
+/// so there is no state selector. Mood is optional and improves accuracy.
 class DataInsertScreen extends StatefulWidget {
   const DataInsertScreen({super.key});
 
@@ -13,38 +12,46 @@ class DataInsertScreen extends StatefulWidget {
 }
 
 class _DataInsertScreenState extends State<DataInsertScreen> {
-  final _heartRateController = TextEditingController();
-  final _sleepHoursController = TextEditingController();
-  final _studyHoursController = TextEditingController();
-  final _academicStressorsController = TextEditingController(text: '0');
+  final _heartRate = TextEditingController();
+  final _sleepHours = TextEditingController();
+  final _studyHours = TextEditingController();
+  final _deadlines = TextEditingController(text: '0');
 
-  final List<String> _feelingOptions = [
-    'Normal',
-    'Mild Stress',
-    'Moderate Stress',
-    'Severe Stress',
-    'Anxiety',
-    'Depression',
-  ];
-  int _selectedFeeling = 0;
-
+  String? _mood;
   bool _isSaving = false;
   String? _message;
   bool _messageIsError = false;
 
-  Future<void> _save() async {
-    final heartRate = double.tryParse(_heartRateController.text);
-    final sleepHours = double.tryParse(_sleepHoursController.text);
-    final studyHours = double.tryParse(_studyHoursController.text);
-    final academicStressors = int.tryParse(_academicStressorsController.text);
+  @override
+  void dispose() {
+    _heartRate.dispose();
+    _sleepHours.dispose();
+    _studyHours.dispose();
+    _deadlines.dispose();
+    super.dispose();
+  }
 
-    if (heartRate == null || sleepHours == null || studyHours == null || academicStressors == null) {
+  Future<void> _save() async {
+    final heartRate = double.tryParse(_heartRate.text);
+    final sleepHours = double.tryParse(_sleepHours.text);
+    final studyHours = double.tryParse(_studyHours.text);
+    final deadlines = int.tryParse(_deadlines.text);
+
+    if (heartRate == null || sleepHours == null || studyHours == null || deadlines == null) {
       setState(() {
         _message = 'Please fill in all fields with valid numbers';
         _messageIsError = true;
       });
       return;
     }
+
+    final estimate = estimateState(
+      heartRate: heartRate,
+      sleepHours: sleepHours,
+      studyHours: studyHours,
+      deadlines: deadlines,
+      mood: _mood,
+    );
 
     setState(() {
       _isSaving = true;
@@ -56,23 +63,48 @@ class _DataInsertScreenState extends State<DataInsertScreen> {
         heartRate: heartRate,
         sleepHours: sleepHours,
         studyHours: studyHours,
-        academicStressors: academicStressors,
-        mentalHealthScore: _selectedFeeling,
+        academicStressors: deadlines,
+        mentalHealthScore: estimate.mentalIndex,
+        stressLevel: estimate.backendStressLevel,
       );
+      await EstimateStore.save(estimate);
+      if (!mounted) return;
       setState(() {
-        _message = 'Saved! Today\'s check-in has been recorded.';
+        _message = 'Saved. Estimated stress: ${estimate.stressLabel}. '
+            'Estimated mental state: ${estimate.mentalLabel}. '
+            'See it on the Home tab.';
         _messageIsError = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _message = 'Failed to save: ${e.toString().replaceFirst('Exception: ', '')}';
         _messageIsError = true;
       });
     } finally {
-      setState(() {
-        _isSaving = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+        });
+      }
     }
+  }
+
+  Widget _field(TextEditingController controller, String label, IconData icon, {bool whole = false}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextField(
+        controller: controller,
+        keyboardType: whole
+            ? TextInputType.number
+            : const TextInputType.numberWithOptions(decimal: true),
+        decoration: InputDecoration(
+          labelText: label,
+          prefixIcon: Icon(icon),
+          border: const OutlineInputBorder(),
+        ),
+      ),
+    );
   }
 
   @override
@@ -88,63 +120,44 @@ class _DataInsertScreenState extends State<DataInsertScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Current Health Metrics', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _heartRateController,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Heart Rate (BPM)',
-                prefixIcon: Icon(Icons.favorite, color: Colors.red),
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _sleepHoursController,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Sleep Hours',
-                prefixIcon: Icon(Icons.bedtime, color: Colors.blue),
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _studyHoursController,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Study Hours today',
-                prefixIcon: Icon(Icons.menu_book),
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _academicStressorsController,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Upcoming deadlines / exams this week',
-                prefixIcon: Icon(Icons.warning_amber),
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 24),
-            const Text('How are you feeling today?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const Text('Current Health Metrics',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            ...List.generate(_feelingOptions.length, (index) {
-              return RadioListTile<int>(
-                title: Text(_feelingOptions[index]),
-                value: index,
-                groupValue: _selectedFeeling,
-                onChanged: (value) {
-                  setState(() {
-                    _selectedFeeling = value ?? 0;
-                  });
-                },
-              );
-            }),
+            const Text(
+              'Your stress level and mental state are estimated automatically from these numbers.',
+              style: TextStyle(color: Colors.grey),
+            ),
             const SizedBox(height: 16),
+            _field(_heartRate, 'Heart Rate (BPM)', Icons.favorite),
+            _field(_sleepHours, 'Sleep Hours', Icons.bedtime),
+            _field(_studyHours, 'Study Hours today', Icons.menu_book),
+            _field(_deadlines, 'Upcoming deadlines / exams this week', Icons.warning_amber,
+                whole: true),
+            const SizedBox(height: 8),
+            const Text('Mood today (optional)',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 4),
+            const Text(
+              'Adding your mood makes the mental-state estimate more accurate.',
+              style: TextStyle(color: Colors.grey),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final m in kMoods)
+                  ChoiceChip(
+                    label: Text(m),
+                    selected: _mood == m,
+                    onSelected: (on) {
+                      setState(() {
+                        _mood = on ? m : null;
+                      });
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 20),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
@@ -158,7 +171,8 @@ class _DataInsertScreenState extends State<DataInsertScreen> {
                     ? const SizedBox(
                         height: 20,
                         width: 20,
-                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                      )
                     : const Text('Save Health Metrics'),
               ),
             ),

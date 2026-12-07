@@ -2,15 +2,12 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'auth_storage.dart';
 
-/// All calls to your FastAPI backend go through this one class.
-///
-/// IMPORTANT: change [baseUrl] to match how you're running the backend.
-///   - Android emulator talking to a server on your same laptop -> http://127.0.0.1:8000
-///   - Real phone on the same WiFi as your laptop               -> http://<your-laptop-LAN-IP>:8000
-///     (find it with `ipconfig` on Windows, look for "IPv4 Address")
-///   - iOS simulator on the same laptop                          -> http://127.0.0.1:8000
+/// All calls to the FastAPI backend go through this class.
+/// 127.0.0.1 works for Chrome and Windows desktop.
+/// Android emulator: http://10.0.2.2:8000
+/// Real phone: http://<your-laptop-IP>:8000
 class ApiService {
-  static const String baseUrl = 'http://127.0.0.1:8000';// <-- CHANGE THIS, see note above
+  static const String baseUrl = 'http://127.0.0.1:8000';
 
   static Future<Map<String, dynamic>> signup({
     required String name,
@@ -53,6 +50,7 @@ class ApiService {
     required double studyHours,
     required int academicStressors,
     required int mentalHealthScore,
+    required int stressLevel,
   }) async {
     final token = await AuthStorage.getToken();
     if (token == null) throw Exception('Not logged in');
@@ -69,6 +67,7 @@ class ApiService {
         'study_hours': studyHours,
         'academic_stressors': academicStressors,
         'mental_health_score': mentalHealthScore,
+        'stress_level': stressLevel,
       }),
     );
 
@@ -77,6 +76,7 @@ class ApiService {
     }
   }
 
+  /// 3-month forecast (30, 60 and 90 days ahead).
   static Future<Map<String, dynamic>> getPrediction() async {
     final token = await AuthStorage.getToken();
     if (token == null) throw Exception('Not logged in');
