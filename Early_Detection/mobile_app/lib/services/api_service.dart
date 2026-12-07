@@ -1,13 +1,15 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'auth_storage.dart';
+import 'session_guard.dart';
 
-/// All calls to the FastAPI backend go through this class.
+/// All calls to the Early Detection FastAPI backend go through this class.
+/// The Early Detection backend runs on port 8001.
 /// 127.0.0.1 works for Chrome and Windows desktop.
-/// Android emulator: http://10.0.2.2:8000
-/// Real phone: http://<your-laptop-IP>:8000
+/// Android emulator: http://10.0.2.2:8001
+/// Real phone: http://<your-laptop-IP>:8001
 class ApiService {
-  static const String baseUrl = 'http://127.0.0.1:8000';
+  static const String baseUrl = 'http://127.0.0.1:8001';
 
   static Future<Map<String, dynamic>> signup({
     required String name,
@@ -71,6 +73,7 @@ class ApiService {
       }),
     );
 
+    await _checkSession(response);
     if (response.statusCode != 200) {
       throw Exception(_extractError(response));
     }
@@ -86,10 +89,20 @@ class ApiService {
       headers: {'Authorization': 'Bearer $token'},
     );
 
+    await _checkSession(response);
     if (response.statusCode == 200) {
       return jsonDecode(response.body);
     } else {
       throw Exception(_extractError(response));
+    }
+  }
+
+  /// A 401 on a logged-in call means the saved token is not valid any more
+  /// (for example it came from a different backend). Log out and show Login.
+  static Future<void> _checkSession(http.Response response) async {
+    if (response.statusCode == 401) {
+      await endSession();
+      throw Exception('Your session expired. Please log in again.');
     }
   }
 

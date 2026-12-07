@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'services/auth_storage.dart';
+import 'services/session_guard.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_shell.dart';
 
@@ -15,6 +16,8 @@ class MindSenseApp extends StatelessWidget {
     return MaterialApp(
       title: 'MindSense',
       debugShowCheckedModeBanner: false,
+      navigatorKey: appNavigatorKey,
+      scaffoldMessengerKey: appMessengerKey,
       theme: ThemeData(
         primarySwatch: Colors.deepPurple,
         useMaterial3: true,
@@ -45,6 +48,7 @@ class _StartupGateState extends State<_StartupGate> {
 
   Future<void> _check() async {
     final loggedIn = await AuthStorage.isLoggedIn();
+    if (!mounted) return;
     setState(() {
       _loggedIn = loggedIn;
       _checking = false;
